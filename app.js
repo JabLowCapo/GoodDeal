@@ -25,6 +25,15 @@ import { chineseBrandForMake } from './chinese-makes.mjs?v=1';
   const evidenceLevel = row => Object.hasOwn(levels,row.priceEvidence?.level) ? row.priceEvidence.level : 'Unassessed';
   const byRecent = (a,b) => Date.parse(b.firstSeenAt)-Date.parse(a.firstSeenAt);
   const evidenceRank = (a,b) => (levels[evidenceLevel(b)] ?? 0)-(levels[evidenceLevel(a)] ?? 0) || byRecent(a,b);
+  const makeCollator = new Intl.Collator('en', { sensitivity: 'accent' });
+  function byMake(a, b) {
+    const left = a.make?.trim() ?? '';
+    const right = b.make?.trim() ?? '';
+    if (left === right) return 0;
+    if (!left) return 1;
+    if (!right) return -1;
+    return makeCollator.compare(left, right);
+  }
   let rows=[], visible=[], shown=0, loaded=false, hasAnalysis=false;
   const pageSize=40;
   function card(row) {
@@ -61,7 +70,13 @@ import { chineseBrandForMake } from './chinese-makes.mjs?v=1';
       (!region || r.priceEvidence?.region===region) && [r.make,r.model,r.trim].join(' ').toLocaleLowerCase().includes(query));
     const sorts={'price-low':(a,b)=>a.currentPrice-b.currentPrice,'price-high':(a,b)=>b.currentPrice-a.currentPrice,'year-new':(a,b)=>b.modelYear-a.modelYear,'year-old':(a,b)=>a.modelYear-b.modelYear,'drop':(a,b)=>(b.priceDropPercent??-1)-(a.priceDropPercent??-1),'signals':(a,b)=>signals(b).filter(s=>s==='yes').length-signals(a).filter(s=>s==='yes').length,'recent':(a,b)=>new Date(b.firstSeenAt)-new Date(a.firstSeenAt)};
     sorts.evidence=evidenceRank;
-    visible.sort((a,b)=>(sorts[$('sort').value]||evidenceRank)(a,b)||a.marketplaceListingId-b.marketplaceListingId);
+    const order = $('sort').value;
+    if (order === 'make-az') {
+      visible.sort(byMake); // Stable sort preserves feed order for equal makes.
+    } else {
+      const compare = sorts[order] || evidenceRank;
+      visible.sort((a,b) => compare(a,b) || a.marketplaceListingId-b.marketplaceListingId);
+    }
     $('listings').replaceChildren();shown=0;$('count').textContent=`${visible.length} of ${rows.length} listings`;
     $('message').hidden=visible.length>0;$('message').textContent=rows.length ? 'No listings match your filters.' : hasAnalysis ? 'No qualifying Good Deals are currently available.' : 'The shortlist is ready. Listings will appear after the first successful Good Deal analysis.';append();
   }
